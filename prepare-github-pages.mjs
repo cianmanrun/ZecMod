@@ -1,29 +1,32 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-
-const root = process.cwd();
-const extensions = new Set([".html", ".js", ".css"]);
-
-async function walk(directory) {
-  const entries = await fs.readdir(directory, { withFileTypes: true });
-  const files = [];
-  for (const entry of entries) {
-    if (entry.name === ".git") continue;
-    const target = path.join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...await walk(target));
-    else if (extensions.has(path.extname(entry.name))) files.push(target);
-  }
-  return files;
+const base="/ZecMod";
+const root=process.cwd();
+const dirs=await fs.readdir(root,{withFileTypes:true});
+const routes=(await Promise.all(dirs.filter(d=>d.isDirectory()&&!d.name.startsWith(".")).map(async d=>await fs.access(path.join(d.name,"index.html")).then(()=>d.name).catch(()=>null)))).filter(Boolean);
+for(const name of ["",...routes]){
+ const file=path.join(name,"index.html");
+ const html=(await fs.readFile(file,"utf8"))
+ .replace(/<script[^>]+src="\/(?:~flock\.js|__l5e\/events\.[^"]+)"[^>]*><\/script>/g,"")
+ .replace(/(href|src)="\/([^"]*)"/g,(whole,attr,tail)=>{
+   if(tail.startsWith("/")||tail.startsWith(base.slice(1)+"/"))return whole;
+   return attr+'="'+base+'/'+tail+'"';
+ })
+ .replace(/"\/assets\//g,'"'+base+'/assets/');
+ await fs.writeFile(file,html);
 }
-
-for (const file of await walk(root)) {
-  let source = await fs.readFile(file, "utf8");
-  source = source
-    .replace(/<script[^>]+src="\/(?:~flock\.js|__l5e\/events\.[^"]+)"[^>]*><\/script>/g, "")
-    .replace(/(["'`])\/(?!\/|satsss\/)/g, "$1/satsss/")
-    .replace(/url\(\/(?!\/|satsss\/)/g, "url(/satsss/");
-  await fs.writeFile(file, source);
+for(const name of await fs.readdir("assets")){
+ if(!name.endsWith(".js"))continue;
+ const file=path.join("assets",name);
+ const initial=await fs.readFile(file,"utf8");
+ const tick=String.fromCharCode(96);
+ const text=initial.replaceAll(tick+"/assets/",tick+base+"/assets/")
+ .replaceAll(tick+"/__l5e/",tick+base+"/__l5e/")
+ .replaceAll(tick+"/favicon.png"+tick,tick+base+"/favicon.png"+tick)
+ .replace("basepath:"+tick+tick+",serializationAdapters","basepath:"+tick+base+tick+",serializationAdapters")
+ .replace("N_=function(e){return"+tick+"/"+tick+"+e}","N_=function(e){return"+tick+base+"/"+tick+"+e}")
+ .replace("href:"+tick+"/"+tick+",onClick:","href:"+tick+base+"/"+tick+",onClick:");
+ if(text!==initial)await fs.writeFile(file,text);
 }
-
-await fs.writeFile(path.join(root, ".nojekyll"), "");
-console.log("Prepared static paths for /satsss/ GitHub Pages.");
+await fs.writeFile(".nojekyll","");
+console.log("Prepared "+(routes.length+1)+" pages at "+base+"/");
