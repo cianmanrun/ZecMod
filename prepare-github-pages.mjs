@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-const base="/ZecMod";
+const base="";
 const root=process.cwd();
 const dirs=await fs.readdir(root,{withFileTypes:true});
 const routes=(await Promise.all(dirs.filter(d=>d.isDirectory()&&!d.name.startsWith(".")).map(async d=>await fs.access(path.join(d.name,"index.html")).then(()=>d.name).catch(()=>null)))).filter(Boolean);

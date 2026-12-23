@@ -83,11 +83,6 @@ async function proxyPublicApi(request, response, url) {
 
 createServer(async (request, response) => {
   const url = new URL(request.url || '/', `http://${request.headers.host || `${host}:${port}`}`);
-  if (url.pathname === '/') {
-    response.writeHead(302, { location: '/ZecMod/' })
-    return response.end()
-  }
-  if (url.pathname === '/ZecMod' || url.pathname.startsWith('/ZecMod/')) url.pathname = url.pathname.slice(7) || '/'
   if (url.pathname.startsWith('/api/public/')) return proxyPublicApi(request, response, url);
   if (url.pathname === '/~flock.js' || url.pathname.startsWith('/__l5e/events.')) {
     response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
