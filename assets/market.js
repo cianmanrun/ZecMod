@@ -14,9 +14,11 @@ async function json(url, signal, timeout=8500) {
 }
 const GH='https://api.github.com/repos/cianmanrun/ZecMod/contents/mint.json?ref=runtime';
 const TOPIC='zecmod-sync-d678ad43a3144c98bab70d61';
+// Last verified release. Older CDN snapshots must never undo this revision.
+const RELEASE={mode:'live',mint:'DV3mZGuFc17v1NFacx5siBuFq64hMtEtK5aDEai3pump',revision:1798061906464};
 export function watchConfig(commit, unavailable) {
   const ctrl=new AbortController(),signal=ctrl.signal;
-  let revision=-1, timer, stream, requested=0, busy=false, queued=false, attempts=0, lastHint=0;
+  let revision=RELEASE.revision, timer, stream, requested=0, busy=false, queued=false, attempts=0, lastHint=0;
   async function read(){
     try{
       const res=await fetch(GH+'&ts='+Date.now(),{headers:{Accept:'application/vnd.github.raw+json'},
@@ -24,7 +26,11 @@ export function watchConfig(commit, unavailable) {
         signal:AbortSignal.any([signal,AbortSignal.timeout(4800)])});
       if(res.ok)return await res.json();
     }catch{}
-    return json(CONFIG+'?r='+Math.floor(Date.now()/60000),signal,5000);
+    const reads=await Promise.allSettled([CONFIG,CONFIG.replace('/refs/heads/','/')].map(url=>
+      json(url+'?t='+Date.now(),signal,4500)));
+    const current=reads.filter(r=>r.status==='fulfilled').map(r=>r.value).sort((a,b)=>b.revision-a.revision)[0];
+    if(!current)throw Error('config unavailable');
+    return current;
   }
   async function tick(){
     if(signal.aborted||document.hidden)return;
@@ -39,6 +45,7 @@ export function watchConfig(commit, unavailable) {
         (v.mode==='clear'?v.mint!==null:typeof v.mint!=='string'||!KEY.test(v.mint)))throw Error('bad config');
       if(v.revision>=revision){
         revision=v.revision;commit(v);
+        try{localStorage.setItem("zecmod:verified-mint",JSON.stringify(v))}catch{}
       }
       if(revision<requested&&attempts++<2)delay=1300;
     }catch{
@@ -66,6 +73,15 @@ export function watchConfig(commit, unavailable) {
     if(document.hidden){clearTimeout(timer);stream?.close();stream=null;return}
     connect();tick();
   }
+  let initial=RELEASE;
+  try{
+    const cached=JSON.parse(localStorage.getItem('zecmod:verified-mint'));
+    if(cached && Number.isSafeInteger(cached.revision) && cached.revision>revision &&
+      (cached.mode==='clear'?cached.mint===null:['test','live'].includes(cached.mode)&&KEY.test(cached.mint))){
+      initial=cached;revision=cached.revision;
+    }
+  }catch{}
+  commit(initial);
   resume();
   window.addEventListener('online',resume);
   document.addEventListener('visibilitychange',resume);
@@ -100,9 +116,9 @@ export function bars(history,fills,ticks=[]) {
 
 export function candidates(data,mint){
   return (data?.pairs||[]).filter(p=>p.chainId==='solana' && KEY.test(p.pairAddress) &&
-    p.baseToken?.address===mint && num(p.priceUsd)>0 && p.liquidity?.usd>0)
+    p.baseToken?.address===mint && num(p.priceUsd)>0 && (p.liquidity?.usd>0 || (p.dexId==='pumpfun' && !p.liquidity && sum(p.txns?.m5?.buys,p.txns?.m5?.sells)>0)))
     .sort((a,b)=>Number(b.txns?.m5?.buys+b.txns?.m5?.sells>0)-Number(a.txns?.m5?.buys+a.txns?.m5?.sells>0)
-      ||b.liquidity.usd-a.liquidity.usd);
+      ||(b.liquidity?.usd||0)-(a.liquidity?.usd||0));
 }
 
 export function watchMarket(mint, update){
@@ -148,7 +164,14 @@ export function watchMarket(mint, update){
     refreshBars();
   }
   async function pools(){
-    const pairs=candidates(await json(DEX+mint,signal),mint);
+    let pairs=[];
+    try{pairs=candidates(await json(DEX+mint,signal),mint)}catch{}
+    if(!pairs.length){
+      const list=await json('https://api.geckoterminal.com/api/v2/networks/solana/tokens/'+mint+'/pools',signal);
+      pairs=(list.data||[]).filter(p=>p.relationships?.base_token?.data?.id==='solana_'+mint && KEY.test(p.attributes.address) && +p.attributes.base_token_price_usd>0)
+        .sort((a,b)=>Number(b.attributes.volume_usd?.m5||0)-Number(a.attributes.volume_usd?.m5||0))
+        .map(p=>({pairAddress:p.attributes.address}));
+    }
     // A graduated pool can have a non-USD quote and no usable candles.
     for(const pair of pairs.slice(0,2)){
       const address=pair.pairAddress;

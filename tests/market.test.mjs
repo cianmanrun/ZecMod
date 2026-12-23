@@ -19,3 +19,8 @@ test("no invented bars, ascending minute observations, latest quote takes preced
  const b=bars([[t/1000,0,0,0,7],[(t-180000)/1000,0,0,0,2]],[{t:t-1,priceUsd:4}],[{t,c:8}]);
  assert.deepEqual(b,[{t:t-180000,c:2},{t:t-60000,c:4},{t,c:8}]);
 });
+
+test("active Pump bonding curve before a liquidity field is published",()=>{
+ const a={dexId:"pumpfun",chainId:"solana",pairAddress:"B".repeat(44),baseToken:{address:mint},priceUsd:"0.000007",txns:{m5:{buys:7,sells:3}}};
+ assert.deepEqual(candidates({pairs:[{...a,txns:{}},{...a,dexId:"other"},a]},mint),[a]);
+});
